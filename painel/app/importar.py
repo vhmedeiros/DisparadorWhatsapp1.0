@@ -98,10 +98,15 @@ def main():
         return groups_by_session[session_id]
 
     with core.db() as c:
-        existing = {
-            (r['session_id'], r['jid'], (r['url_source'] or '').strip(), r['weekday_times'] or '', r['weekend_times'] or '')
-            for r in c.execute("SELECT * FROM scheduled_messages WHERE is_recurring = 1 AND sent_status = 'PENDING'")
-        }
+        rows = list(c.execute("SELECT * FROM scheduled_messages WHERE is_recurring = 1 AND sent_status = 'PENDING'"))
+    # Normaliza os horários do banco: os vindos do Windows têm espaços e quebras de linha.
+    existing = set()
+    for r in rows:
+        try:
+            existing.add((r['session_id'], r['jid'], (r['url_source'] or '').strip(),
+                          clean_times(r['weekday_times']), clean_times(r['weekend_times'])))
+        except ValueError:
+            pass
 
     created, skipped, sem_sessao, sem_grupo, invalidos, ambiguos = [], [], [], [], [], []
     for n, e in enumerate(entries, 1):
