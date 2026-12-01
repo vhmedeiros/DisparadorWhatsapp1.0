@@ -22,7 +22,8 @@ Dados persistentes (fazer backup desta pasta):
 cd ~
 git clone git@github.com:vhmedeiros/DisparadorWhatsapp1.0.git disparador
 cd disparador
-mkdir -p data/baileys data/painel     # criadas pelo usuário ubuntu (uid 1000), igual aos containers
+mkdir -p data/baileys data/painel
+sudo chown -R 1000:1000 data          # os containers rodam com uid 1000
 ```
 
 ## 2. Descobrir a rede e o Caddyfile do lupa-caddy
@@ -69,6 +70,9 @@ scp -r auth_info_WhatsAdmin ubuntu@IP_DA_VM:~/disparador/data/baileys/
   é mais simples conectar pelo QR no painel (passo 8).
 
 ## 6. Subir
+
+> Copiou arquivos para `data/` (passo 5)? Rode de novo `sudo chown -R 1000:1000 data` antes de subir.
+
 
 ```bash
 docker compose up -d --build

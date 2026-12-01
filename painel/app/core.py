@@ -32,6 +32,10 @@ TIME_RE = re.compile(r'^(?:[01]\d|2[0-3]):[0-5]\d$')
 UNIQUE_MISFIRE_GRACE = 30 * 60            # agendamento único atrasado até 30 min ainda é enviado
 
 os.makedirs(DATA_DIR, exist_ok=True)
+if not os.access(DATA_DIR, os.W_OK):
+    raise SystemExit(
+        f'[BOOT] ERRO: sem permissão de escrita em {DATA_DIR} (uid {os.getuid()}). '
+        'Na VM, rode na pasta do projeto: sudo chown -R 1000:1000 data   e depois: docker compose up -d')
 
 # --- Log: arquivo + memória (o painel mostra as últimas linhas) ---
 log_buffer = collections.deque(maxlen=500)
