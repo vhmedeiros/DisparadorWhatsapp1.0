@@ -234,24 +234,131 @@ async def preview(url: str):
     return {'message': text or '(Nenhum conteúdo encontrado no HTML)'}
 
 
+RUN_INFO = {
+    core.RUN_SENT: ('Enviado', 'green', '✓'),
+    core.RUN_NO_NEWS: ('Sem notícias', 'gray', '–'),
+    core.RUN_SESSION_DOWN: ('Conta desconectada', 'orange', '!'),
+    core.RUN_FETCH_FAILED: ('Falha ao buscar URL', 'red', '✗'),
+    core.RUN_ERROR: ('Erro no envio', 'red', '✗'),
+}
+RUN_PROBLEMS = (core.RUN_SESSION_DOWN, core.RUN_FETCH_FAILED, core.RUN_ERROR)
+
+
+def summarize_times(times_str):
+    """Resumo legível de uma lista de horários: intervalos regulares viram 'início → fim · a cada N min'."""
+    try:
+        times = sorted(core.parse_times(times_str))
+    except ValueError:
+        return {'short': times_str, 'all': times_str, 'count': 0}
+    if not times:
+        return None
+    mins = [int(t[:2]) * 60 + int(t[3:]) for t in times]
+    steps = {b - a for a, b in zip(mins, mins[1:])}
+    full = ', '.join(times)
+    if len(times) >= 4 and len(steps) == 1:
+        step = steps.pop()
+        every = f'{step // 60} h' if step % 60 == 0 else f'{step} min'
+        short = f'{times[0]} → {times[-1]} · a cada {every}'
+    elif len(times) <= 6:
+        short = full
+    else:
+        short = ', '.join(times[:5]) + f' … +{len(times) - 5}'
+    return {'short': short, 'all': full, 'count': len(times)}
+
+
+def fmt_dt(value, today):
+    if not value:
+        return None
+    dt = value if isinstance(value, datetime.datetime) else datetime.datetime.strptime(value, core.TIME_FORMAT)
+    if dt.date() == today:
+        return dt.strftime('%H:%M')
+    if dt.date() == today + datetime.timedelta(days=1):
+        return 'amanhã ' + dt.strftime('%H:%M')
+    return dt.strftime('%d/%m %H:%M')
+
+
+def run_view(run, today):
+    label, color, icon = RUN_INFO.get(run['status'], (run['status'], 'gray', '?'))
+    return {'label': label, 'color': color, 'icon': icon, 'when': fmt_dt(run['run_at'], today), 'detail': run['detail'] or ''}
+
+
 @app.get('/agendamentos', response_class=HTMLResponse, dependencies=[Depends(auth)])
 def list_page(request: Request):
+    now = core.now()
+    today = now.date()
+    today_str = today.strftime('%Y-%m-%d')
+
+    with core.db() as c:
+        last_runs = {r['message_id']: dict(r) for r in c.execute(
+            'SELECT r.* FROM send_runs r JOIN (SELECT message_id, MAX(id) AS mid FROM send_runs GROUP BY message_id) m '
+            'ON r.id = m.mid')}
+        today_counts = {}
+        for r in c.execute('SELECT message_id, status, COUNT(*) AS n FROM send_runs WHERE run_at >= ? '
+                           'GROUP BY message_id, status', (today_str,)):
+            today_counts.setdefault(r['message_id'], {})[r['status']] = r['n']
+        history = {}
+        for r in c.execute('SELECT * FROM send_runs WHERE run_at >= ? ORDER BY id DESC',
+                           ((now - datetime.timedelta(days=2)).strftime(core.TIME_FORMAT),)):
+            lst = history.setdefault(r['message_id'], [])
+            if len(lst) < 15:
+                lst.append(run_view(r, today))
+
+    try:
+        live = core.backend_sessions()
+    except BackendError:
+        live = {}
+
     rows = []
+    totals = {'active': 0, 'sent': 0, 'no_news': 0, 'problems': 0, 'next_hour': 0}
     for r in core.list_scheduled():
-        label, color = STATUS_MAP.get(r['sent_status'], (r['sent_status'], 'gray'))
+        mid = r['id']
+        counts = today_counts.get(mid, {})
+        sent, no_news = counts.get(core.RUN_SENT, 0), counts.get(core.RUN_NO_NEWS, 0)
+        problems = sum(counts.get(s, 0) for s in RUN_PROBLEMS)
+        nxt = core.next_run(mid)
+        active = r['sent_status'] == 'PENDING'
+        totals['active'] += active
+        totals['sent'] += sent
+        totals['no_news'] += no_news
+        totals['problems'] += problems
+        if nxt and nxt - now <= datetime.timedelta(hours=1):
+            totals['next_hour'] += 1
+
         if r['is_recurring']:
-            parts = [f"Seg-Sex: {r['weekday_times']}" if r['weekday_times'] else '',
-                     f"Sáb-Dom: {r['weekend_times']}" if r['weekend_times'] else '']
-            when = 'Recorrente · ' + ' | '.join(p for p in parts if p)
-            if r['sent_status'] == 'PENDING':
-                label = 'Recorrente ativa'
+            wk, we = summarize_times(r['weekday_times']), summarize_times(r['weekend_times'])
+            if wk and we and wk['all'] == we['all']:
+                schedule = [('Todo dia', wk)]
+            else:
+                schedule = [(lbl, x) for lbl, x in (('Seg–Sex', wk), ('Sáb–Dom', we)) if x]
         else:
-            try:
-                when = datetime.datetime.strptime(r['scheduled_time'], core.TIME_FORMAT).strftime('%d/%m/%Y %H:%M')
-            except (TypeError, ValueError):
-                when = r['scheduled_time']
-        rows.append({**r, 'when': when, 'label': label, 'color': color, 'next': core.next_run(r['id'])})
-    return templates.TemplateResponse(request, 'agendamentos.html', {'rows': rows})
+            schedule = [('Uma vez', {'short': fmt_dt(r['scheduled_time'], today), 'all': r['scheduled_time'], 'count': 1})]
+
+        last = run_view(last_runs[mid], today) if mid in last_runs else None
+        if not active:
+            label, color = STATUS_MAP.get(r['sent_status'], (r['sent_status'], 'gray'))
+            health = {'key': 'inactive', 'label': label, 'color': color}
+        elif last and last_runs[mid]['status'] in RUN_PROBLEMS:
+            health = {'key': 'problem', 'label': 'Com problema', 'color': 'red'}
+        elif live.get(r['session_id'], {}).get('state') not in (None, 'open'):
+            health = {'key': 'problem', 'label': 'Conta desconectada', 'color': 'orange'}
+        elif last:
+            health = {'key': 'ok', 'label': 'OK', 'color': 'green'}
+        else:
+            health = {'key': 'waiting', 'label': 'Aguardando 1º envio', 'color': 'blue'}
+
+        rows.append({
+            **r, 'schedule': schedule, 'last': last, 'health': health,
+            'sent_today': sent, 'no_news_today': no_news, 'problems_today': problems,
+            'next': fmt_dt(nxt, today), 'next_sort': nxt.isoformat() if nxt else '9999',
+            'history': history.get(mid, []),
+        })
+
+    order = {'problem': 0, 'waiting': 1, 'ok': 2, 'inactive': 3}
+    rows.sort(key=lambda x: (order[x['health']['key']], x['next_sort'], x['group_name']))
+    accounts = sorted({r['session_id'] for r in rows})
+    return templates.TemplateResponse(request, 'agendamentos.html', {
+        'rows': rows, 'totals': totals, 'accounts': accounts, 'now': now.strftime('%H:%M'),
+    })
 
 
 @app.post('/agendamentos/{message_id}/excluir', dependencies=[Depends(auth)])
