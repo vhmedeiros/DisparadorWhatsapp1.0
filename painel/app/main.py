@@ -115,6 +115,12 @@ def all_sessions():
 
 # --- Páginas ---
 
+@app.get('/favicon.ico', include_in_schema=False)
+def favicon():
+    # Navegadores pedem /favicon.ico sozinhos; sem esta rota a resposta seria 401 (pede senha).
+    return RedirectResponse('/static/favicon.svg', status_code=301)
+
+
 @app.get('/healthz', include_in_schema=False)
 def healthz():
     return {'ok': True}
