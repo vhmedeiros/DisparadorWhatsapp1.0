@@ -1,6 +1,6 @@
 """Núcleo do disparador: banco SQLite, agendador e integração com o backend Baileys.
 
-Lógica portada do antigo app_sender_pro.py (Tkinter), sem nenhuma dependência de tela.
+Lógica herdada do antigo app desktop (Tkinter), sem nenhuma dependência de tela.
 O esquema do banco é o MESMO, então o scheduler_db.sqlite do Windows pode ser copiado direto.
 """
 

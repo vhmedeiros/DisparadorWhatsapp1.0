@@ -34,7 +34,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 // --------------------------------------------------------
 
 // --- Configurações de Alerta ---
-// O usuário não usa variáveis de ambiente; os valores padrão são usados como fallback.
+// Configuráveis pelo .env (ADMIN_SESSION_ID / ALERT_TARGET_JID); vazio = valores abaixo.
 const ADMIN_SESSION_ID = process.env.ADMIN_SESSION_ID || 'WhatsAdmin';
 const ALERT_TARGET_JID = process.env.ALERT_TARGET_JID || '5561998883036@s.whatsapp.net';
 

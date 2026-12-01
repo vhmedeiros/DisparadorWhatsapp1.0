@@ -1,4 +1,4 @@
-"""Painel web do disparador (substitui a janela Tkinter do app_sender_pro.py)."""
+"""Painel web do disparador (substitui o antigo app desktop em Tkinter)."""
 
 import datetime
 import io

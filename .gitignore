@@ -1,11 +1,15 @@
+# Dependências e caches
 node_modules/
+__pycache__/
+
+# Dados de produção (credenciais do WhatsApp, banco de agendamentos, logs)
+data/
 auth_info_*/
+backup_auth_info_*/
+scheduler_db.sqlite
+wa_version.json
 logs/
 *.log
-logs-backend*.txt
-start_gui_loop.txt
-wa_version.json
-backup_auth_info_*/
-__pycache__/
-data/
+
+# Configuração local (senha do painel)
 .env
