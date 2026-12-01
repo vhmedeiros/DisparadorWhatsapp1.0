@@ -63,6 +63,9 @@ data/                    (criada na VM, fora do git) dados persistentes
 - Filtros por conta, status e nome do destino.
 - Para cada agendamento: último disparo, contagem de hoje e próximo envio.
 - Ao clicar na linha: histórico de 48 h, horários completos, URL e última mensagem.
+- **Enviar agora:** dispara o agendamento na hora, pelo mesmo fluxo do horário automático. Num
+  recorrente, busca as notícias desde o último envio. Num único, cancela o horário agendado.
+  O resultado aparece no histórico marcado como *manual*.
 
 **Alertas** (enviados pela conta `WhatsAdmin` para o número do administrador)
 - 🚨 Conta pareada fora do ar há 30 min (repete a cada 6 h enquanto continuar fora).

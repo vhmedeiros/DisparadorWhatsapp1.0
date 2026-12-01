@@ -361,6 +361,17 @@ def list_page(request: Request):
     })
 
 
+@app.post('/agendamentos/{message_id}/enviar', dependencies=[Depends(auth)])
+def send_now(message_id: int):
+    try:
+        started = core.send_now(message_id)
+    except ValueError as e:
+        return flash_redirect('/agendamentos', str(e), 'erro')
+    if not started:
+        return flash_redirect('/agendamentos', f'O agendamento #{message_id} já está sendo enviado.', 'erro')
+    return flash_redirect('/agendamentos', f'Envio do agendamento #{message_id} iniciado. O resultado aparece no histórico dele em alguns segundos.')
+
+
 @app.post('/agendamentos/{message_id}/excluir', dependencies=[Depends(auth)])
 def delete_job(message_id: int):
     core.delete_scheduled(message_id)

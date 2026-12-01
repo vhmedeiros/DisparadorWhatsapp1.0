@@ -86,9 +86,15 @@
               {% if r.url_source %}<h3>URL</h3><p class="url"><a href="{{ r.url_source }}" target="_blank" rel="noopener">{{ r.url_source }}</a></p>{% endif %}
               <h3>Última mensagem</h3>
               <pre>{{ r.message or '(ainda não buscada — será lida da URL no próximo horário)' }}</pre>
-              <form method="post" action="/agendamentos/{{ r.id }}/excluir" onsubmit="return confirm('Excluir o agendamento #{{ r.id }} ({{ r.group_name }})? Não dá para desfazer.')">
-                <button class="small danger">Excluir agendamento</button>
-              </form>
+              <div class="detail-actions">
+                <form method="post" action="/agendamentos/{{ r.id }}/enviar"
+                      onsubmit="return confirm('Enviar agora o agendamento #{{ r.id }} para {{ r.group_name }}?{% if r.is_recurring %} O conteúdo será buscado na URL com as notícias desde o último envio.{% else %} O horário agendado será cancelado.{% endif %}')">
+                  <button class="small">Enviar agora</button>
+                </form>
+                <form method="post" action="/agendamentos/{{ r.id }}/excluir" onsubmit="return confirm('Excluir o agendamento #{{ r.id }} ({{ r.group_name }})? Não dá para desfazer.')">
+                  <button class="small danger">Excluir agendamento</button>
+                </form>
+              </div>
             </div>
           </div>
         </td>
