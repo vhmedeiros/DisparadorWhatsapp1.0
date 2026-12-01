@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Agendamentos{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>Agendamentos</h2><a class="btn small" href="/agendar">Novo agendamento</a></div>
+  {% if rows %}
+  <table>
+    <thead><tr><th>ID</th><th>Conta</th><th>Destino</th><th>Quando</th><th>Próximo envio</th><th>Último envio</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.id }}</td>
+        <td>{{ r.session_id }}</td>
+        <td class="strong" title="{{ r.jid }}">{{ r.group_name }}</td>
+        <td>{{ r.when }}</td>
+        <td class="muted">{{ r.next or '—' }}</td>
+        <td class="muted">{{ r.last_sent_time if r.last_sent_time and r.last_sent_time != 'N/A' else '—' }}</td>
+        <td><span class="pill {{ r.color }}">{{ r.label }}</span></td>
+        <td class="actions">
+          <details><summary class="btn small ghost">Mensagem</summary><pre>{{ r.message or '(vazia — será buscada da URL)' }}</pre>{% if r.url_source %}<p class="muted">URL: {{ r.url_source }}</p>{% endif %}</details>
+          <form method="post" action="/agendamentos/{{ r.id }}/excluir" onsubmit="return confirm('Excluir o agendamento {{ r.id }}? Não dá para desfazer.')">
+            <button class="small danger">Excluir</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Nenhum agendamento.</p>
+  {% endif %}
+</section>
+{% endblock %}

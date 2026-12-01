@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+{% if not backend_ok %}
+<div class="flash erro">O backend do WhatsApp (Baileys) não está respondendo. Os estados abaixo podem estar desatualizados.</div>
+{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>Contas</h2>
+    <form method="post" action="/sessoes/verificar"><button class="ghost">Verificar status agora</button></form>
+  </div>
+  {% if sessions %}
+  <table>
+    <thead><tr><th>Conta</th><th>Estado</th><th>Fora do ar desde</th><th></th></tr></thead>
+    <tbody>
+    {% for s in sessions %}
+      {% set label, color = state_label(s.state) %}
+      <tr>
+        <td class="strong">{{ s.id }}</td>
+        <td><span class="pill {{ color }}">{{ label }}</span>{% if s.last_code and s.state != 'open' %} <span class="muted">(erro {{ s.last_code }})</span>{% endif %}</td>
+        <td class="muted">{{ s.down_since or '—' }}</td>
+        <td class="actions">
+          <a class="btn small" href="/sessoes/{{ s.id }}/conectar">{{ 'Ver' if s.state == 'open' else 'Conectar' }}</a>
+          <form method="post" action="/sessoes/{{ s.id }}/limpar"
+                onsubmit="return confirm('Limpar a conexão de {{ s.id }}? Vai ser preciso escanear um QR novo. Os agendamentos são mantidos.')">
+            <button class="small danger">Limpar conexão</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Nenhuma conta ainda. Adicione uma abaixo.</p>
+  {% endif %}
+
+  <form class="inline" method="post" action="/sessoes/nova">
+    <label>Nova conta (ID)
+      <input name="session_id" required pattern="[A-Za-z0-9_\-]{1,40}" placeholder="ex.: WhatsMK" title="Letras, números, _ ou - (até 40)">
+    </label>
+    <button>Adicionar e conectar</button>
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Log</h2><span class="muted">últimos eventos do agendador</span></div>
+  <div class="log" id="log">
+    {% for l in logs %}<div class="l {{ l.level|lower }}"><span>{{ l.time }}</span> {{ l.msg }}</div>{% else %}<p class="muted">Sem eventos ainda.</p>{% endfor %}
+  </div>
+</section>
+<script>
+  setInterval(async () => {
+    const r = await fetch('/api/logs'); if (!r.ok) return;
+    const el = document.getElementById('log'); el.innerHTML = '';
+    for (const l of (await r.json()).slice(0, 80)) {
+      const d = document.createElement('div'); d.className = 'l ' + l.level.toLowerCase();
+      const t = document.createElement('span'); t.textContent = l.time;
+      d.append(t, ' ' + l.msg); el.append(d);
+    }
+  }, 10000);
+</script>
+{% endblock %}

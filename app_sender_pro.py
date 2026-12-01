@@ -660,7 +660,7 @@ def start_session_thread(session_id):
         qr_code = result.get('qrCode')
         state = result.get('state', 'connecting')
 
-        while state != 'open' and state != 'loggedOut' and state != 'failed_auth':
+        while state not in ('open', 'loggedOut', 'failed_auth', 'forbidden'):
             
             if state == 'qr_required' and qr_code and not browser_opened:
                 gui_update_log(f"QR CODE detectado! Abrindo no navegador...", 'fail')

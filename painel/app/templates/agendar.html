@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Agendar envio{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>Agendar envio</h2>
+  {% if error %}<div class="flash erro">{{ error }}</div>{% endif %}
+  {% if not open_sessions %}<div class="flash erro">Nenhuma conta conectada. Conecte uma conta na página <a href="/">Contas</a> antes de agendar.</div>{% endif %}
+
+  <form method="post" action="/agendar" class="grid" id="f">
+    <label>Conta de envio
+      <select name="session_id" required>
+        {% for s in open_sessions %}<option {{ 'selected' if form.session_id == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </label>
+
+    <label>Destino (grupo ou número com DDI)
+      <input name="destino" list="grupos" required value="{{ form.destino or '' }}" placeholder="nome do grupo ou 5561999999999" autocomplete="off">
+      <datalist id="grupos">{% for g in groups %}<option value="{{ g }}">{% endfor %}</datalist>
+    </label>
+
+    <label class="full">URL do conteúdo
+      <span class="row">
+        <input name="url" id="url" type="url" value="{{ form.url or '' }}" placeholder="https://…">
+        <button type="button" class="ghost" id="btnPreview">Buscar conteúdo</button>
+      </span>
+    </label>
+
+    <label class="full">Mensagem <span class="muted">(preenchida pela URL ou escrita à mão)</span>
+      <textarea name="mensagem" id="mensagem" rows="10">{{ form.mensagem or '' }}</textarea>
+    </label>
+
+    <fieldset class="full">
+      <legend>Quando enviar</legend>
+      <label class="radio"><input type="radio" name="modo" value="unico" {{ 'checked' if form.modo != 'recorrente' }}> Uma vez</label>
+      <label class="radio"><input type="radio" name="modo" value="recorrente" {{ 'checked' if form.modo == 'recorrente' }}> Todos os dias, em horários fixos (busca a URL de novo a cada envio)</label>
+
+      <div id="unico" class="sub">
+        <label>Data e hora <input type="datetime-local" name="data_hora" value="{{ default_date }}"></label>
+      </div>
+      <div id="recorrente" class="sub">
+        <label>Horários de segunda a sexta <input name="horarios_semana" value="{{ form.horarios_semana or '' }}" placeholder="08:00, 12:30, 18:00"></label>
+        <label>Horários de sábado e domingo <input name="horarios_fds" value="{{ form.horarios_fds or '' }}" placeholder="10:00"></label>
+      </div>
+    </fieldset>
+
+    <div class="full"><button {{ 'disabled' if not open_sessions }}>Agendar</button></div>
+  </form>
+</section>
+<script>
+  const radios = document.querySelectorAll('input[name=modo]');
+  function sync() {
+    const m = document.querySelector('input[name=modo]:checked').value;
+    document.getElementById('unico').hidden = m !== 'unico';
+    document.getElementById('recorrente').hidden = m !== 'recorrente';
+  }
+  radios.forEach(r => r.addEventListener('change', sync)); sync();
+
+  const btn = document.getElementById('btnPreview');
+  btn.addEventListener('click', async () => {
+    const url = document.getElementById('url').value.trim();
+    if (!url) return;
+    btn.disabled = true; btn.textContent = 'Buscando…';
+    try {
+      const r = await fetch('/api/preview?url=' + encodeURIComponent(url));
+      const d = await r.json();
+      if (d.error) alert(d.error); else document.getElementById('mensagem').value = d.message;
+    } finally { btn.disabled = false; btn.textContent = 'Buscar conteúdo'; }
+  });
+</script>
+{% endblock %}

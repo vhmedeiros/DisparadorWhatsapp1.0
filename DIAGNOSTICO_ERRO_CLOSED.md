@@ -338,3 +338,24 @@ Em vez do antigo:
 [WhatsClipper] Tentando reconexão...
 [WhatsClipper] Tentando reconexão...
 ```
+
+---
+
+## Atualização 2026-12-01 — Erro 405 "Connection Failure"
+
+**Sintoma:** todas as contas em loop com `Motivo: 405 ... Method Not Allowed / Connection Failure`, inclusive após reiniciar.
+
+**Causa:** `fetchLatestBaileysVersion()` lê a versão no GitHub do Baileys, que estava desatualizada
+(`2.3000.1043857760`), enquanto o WhatsApp Web já estava em `2.3000.1056665813`. O WhatsApp recusa
+versões antigas no handshake. Reproduzido: versão antiga → 405; versão atual → QR normal.
+
+**Correções:**
+- Versão buscada direto de `web.whatsapp.com` (`fetchLatestWaWebVersion`), com cache de 1h,
+  fallback para a última versão que conectou (`wa_version.json`) e só então o GitHub. Em 405, força nova busca.
+- Alertas via sessão admin: conta fora do ar há 30 min, 3× 405 seguidos, e aviso de reconexão.
+  Se a admin estiver fora, os alertas ficam pendentes e são enviados quando ela voltar.
+- Logout (401): credenciais inválidas movidas para `backup_auth_info_*` (antes o QR nunca aparecia).
+- 403 (conta bloqueada) não entra mais em loop de reconexão.
+- `syncGroups` não fica mais em loop eterno após a conexão cair.
+- Falha em `startSession` durante reconexão é tratada e reagendada.
+- Handlers de `unhandledRejection`/`uncaughtException` para um erro isolado não derrubar todas as contas.

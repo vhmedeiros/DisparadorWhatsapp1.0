@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Conectar {{ session_id }}{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h2>Conta {{ session_id }}</h2>
+  <p>Estado: <span id="state" class="pill gray">verificando…</span></p>
+  <div id="qr" class="qr" hidden></div>
+  <p id="hint" class="muted"></p>
+  <p><a class="btn ghost" href="/">Voltar</a></p>
+</section>
+<script>
+  const sid = {{ session_id|tojson }};
+  const stateEl = document.getElementById('state'), qrEl = document.getElementById('qr'), hint = document.getElementById('hint');
+  async function poll() {
+    let d;
+    try { d = await (await fetch(`/api/sessoes/${encodeURIComponent(sid)}/estado`)).json(); }
+    catch { hint.textContent = 'Sem resposta do painel, tentando de novo…'; return setTimeout(poll, 5000); }
+    stateEl.textContent = d.label || d.state; stateEl.className = 'pill ' + (d.color || 'gray');
+    if (d.error) hint.textContent = d.error;
+    if (d.qr_svg) {
+      qrEl.innerHTML = d.qr_svg; qrEl.hidden = false;
+      hint.textContent = 'No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho, e aponte para o QR. Ele muda a cada ~20s.';
+    } else { qrEl.hidden = true; }
+    if (d.state === 'open') { hint.textContent = 'Conta conectada. Pode fechar esta página.'; return; }
+    if (d.state === 'forbidden') { hint.textContent = 'O WhatsApp bloqueou esta conta. Não é possível conectar.'; return; }
+    setTimeout(poll, 4000);
+  }
+  poll();
+</script>
+{% endblock %}
