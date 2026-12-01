@@ -666,6 +666,24 @@ app.get('/sessions', (req, res) => {
     res.json(list);
 });
 
+// --- ENDPOINT: GRUPOS DE UMA SESSÃO (nome e JID; usado pelo importador do painel) ---
+app.get('/groups', async (req, res) => {
+    const { sessionId } = req.query;
+    if (!isValidSessionId(sessionId)) {
+        return res.status(400).json({ status: 'error', message: 'sessionId inválido.' });
+    }
+    const s = sessions[sessionId];
+    if (!s || s.state !== 'open') {
+        return res.status(409).json({ status: 'error', message: `Sessão ${sessionId} não está conectada (estado: ${s?.state || 'NOT_INIT'}).` });
+    }
+    try {
+        const groups = await withTimeout(s.conn.groupFetchAllParticipating(), 60000);
+        res.json(Object.entries(groups).map(([jid, m]) => ({ jid, subject: m.subject || '' })));
+    } catch (e) {
+        res.status(502).json({ status: 'error', message: `Falha ao listar grupos: ${e.message}` });
+    }
+});
+
 // --- ENDPOINT: LIMPAR CONEXÃO (força QR novo; agendamentos não são afetados) ---
 app.post('/session/reset', async (req, res) => {
     const { sessionId } = req.body;

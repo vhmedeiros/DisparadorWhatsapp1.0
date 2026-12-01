@@ -134,3 +134,24 @@ Backup simples (agende no `crontab -e` se quiser):
 ```bash
 tar czf ~/backup-disparador-$(date +%F).tgz -C ~/disparador data
 ```
+
+---
+
+## Importar agendamentos de um relatório `.md`
+
+Importa os recorrentes do `scheduled_messages_report.md`, procurando cada grupo **pelo nome dentro da
+conta do agendamento**. Pode rodar quantas vezes quiser: o que já existe é pulado. Ou seja, depois de
+conectar outra conta, basta rodar de novo.
+
+```bash
+# do PC para a VM:
+scp ~/projetos/automacao_wpp/scheduled_messages_report.md ubuntu@IP_DA_VM:~/disparador/data/painel/
+
+# na VM:
+cd ~/disparador
+docker compose exec painel python -m app.importar /data/scheduled_messages_report.md            # simulação (não grava)
+docker compose exec painel python -m app.importar /data/scheduled_messages_report.md --aplicar  # grava
+docker compose restart painel                                                                   # carrega os novos
+```
+
+O relatório final lista as contas não conectadas e os grupos não encontrados.
