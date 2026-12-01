@@ -1,33 +1,143 @@
 {% extends "base.html" %}
 {% block title %}Agendamentos{% endblock %}
 {% block content %}
-<section class="card">
-  <div class="card-head"><h2>Agendamentos</h2><a class="btn small" href="/agendar">Novo agendamento</a></div>
+<div class="page-head">
+  <div>
+    <h1>Agendamentos</h1>
+    <p class="muted">Atualizado às {{ now }} · a página se atualiza sozinha a cada minuto</p>
+  </div>
+  <a class="btn" href="/agendar">Novo agendamento</a>
+</div>
+
+<div class="stats">
+  <div class="stat"><span class="stat-n">{{ totals.active }}</span><span class="stat-l">ativos</span></div>
+  <div class="stat"><span class="stat-n green-t">{{ totals.sent }}</span><span class="stat-l">enviados hoje</span></div>
+  <div class="stat"><span class="stat-n muted">{{ totals.no_news }}</span><span class="stat-l">sem notícias hoje</span></div>
+  <div class="stat {{ 'alert' if totals.problems }}"><span class="stat-n {{ 'red-t' if totals.problems }}">{{ totals.problems }}</span><span class="stat-l">falhas hoje</span></div>
+  <div class="stat"><span class="stat-n">{{ totals.next_hour }}</span><span class="stat-l">na próxima hora</span></div>
+</div>
+
+<section class="card flush">
+  <div class="filters">
+    <input id="q" type="search" placeholder="Buscar destino…" autocomplete="off">
+    <select id="acc">
+      <option value="">Todas as contas</option>
+      {% for a in accounts %}<option>{{ a }}</option>{% endfor %}
+    </select>
+    <div class="seg" id="seg">
+      <button type="button" data-v="" class="on">Todos</button>
+      <button type="button" data-v="problem">Com problema</button>
+      <button type="button" data-v="ok">OK</button>
+      <button type="button" data-v="waiting">Aguardando</button>
+      <button type="button" data-v="inactive">Encerrados</button>
+    </div>
+    <span class="muted" id="count"></span>
+  </div>
+
   {% if rows %}
-  <table>
-    <thead><tr><th>ID</th><th>Conta</th><th>Destino</th><th>Quando</th><th>Próximo envio</th><th>Último envio</th><th>Status</th><th></th></tr></thead>
-    <tbody>
+  <table class="sched">
+    <colgroup><col style="width:150px"><col><col style="width:30%"><col style="width:190px"><col style="width:120px"><col style="width:100px"><col style="width:44px"></colgroup>
+    <thead><tr><th>Status</th><th>Destino</th><th>Horários</th><th>Último disparo</th><th>Hoje</th><th>Próximo</th><th></th></tr></thead>
     {% for r in rows %}
-      <tr>
-        <td>{{ r.id }}</td>
-        <td>{{ r.session_id }}</td>
-        <td class="strong" title="{{ r.jid }}">{{ r.group_name }}</td>
-        <td>{{ r.when }}</td>
-        <td class="muted">{{ r.next or '—' }}</td>
-        <td class="muted">{{ r.last_sent_time if r.last_sent_time and r.last_sent_time != 'N/A' else '—' }}</td>
-        <td><span class="pill {{ r.color }}">{{ r.label }}</span></td>
-        <td class="actions">
-          <details><summary class="btn small ghost">Mensagem</summary><pre>{{ r.message or '(vazia — será buscada da URL)' }}</pre>{% if r.url_source %}<p class="muted">URL: {{ r.url_source }}</p>{% endif %}</details>
-          <form method="post" action="/agendamentos/{{ r.id }}/excluir" onsubmit="return confirm('Excluir o agendamento {{ r.id }}? Não dá para desfazer.')">
-            <button class="small danger">Excluir</button>
-          </form>
+    <tbody class="item" data-health="{{ r.health.key }}" data-acc="{{ r.session_id }}" data-q="{{ (r.group_name ~ ' ' ~ r.session_id ~ ' ' ~ r.id)|lower }}">
+      <tr class="main" data-id="{{ r.id }}">
+        <td><span class="dot {{ r.health.color }}"></span>{{ r.health.label }}</td>
+        <td>
+          <div class="strong dest">{{ r.group_name }}</div>
+          <div class="meta"><span class="tag">{{ r.session_id }}</span> <span class="muted">#{{ r.id }}</span></div>
+        </td>
+        <td>
+          {% for lbl, t in r.schedule %}
+          <div class="times" title="{{ t.all }}"><span class="muted">{{ lbl }}:</span> {{ t.short }}{% if t.count > 1 %} <span class="muted">({{ t.count }}×)</span>{% endif %}</div>
+          {% endfor %}
+        </td>
+        <td>
+          {% if r.last %}
+          <span class="run {{ r.last.color }}" title="{{ r.last.detail }}"><b>{{ r.last.icon }}</b> {{ r.last.label }}</span>
+          <div class="meta muted">{{ r.last.when }}</div>
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td class="today">
+          {% if r.sent_today or r.no_news_today or r.problems_today %}
+            {% if r.sent_today %}<span class="green-t" title="enviados">✓ {{ r.sent_today }}</span>{% endif %}
+            {% if r.no_news_today %}<span class="muted" title="sem notícias">– {{ r.no_news_today }}</span>{% endif %}
+            {% if r.problems_today %}<span class="red-t" title="falhas">✗ {{ r.problems_today }}</span>{% endif %}
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td>{{ r.next or '—' }}</td>
+        <td><button type="button" class="icon toggle" aria-label="Detalhes">▾</button></td>
+      </tr>
+      <tr class="detail" hidden>
+        <td colspan="7">
+          <div class="detail-grid">
+            <div>
+              <h3>Últimos disparos <span class="muted">(48 h)</span></h3>
+              {% if r.history %}
+              <ul class="hist">
+                {% for h in r.history %}
+                <li><span class="hist-t">{{ h.when }}</span><span class="run {{ h.color }}"><b>{{ h.icon }}</b> {{ h.label }}</span>{% if h.detail %}<span class="muted hist-d">{{ h.detail }}</span>{% endif %}</li>
+                {% endfor %}
+              </ul>
+              {% else %}<p class="muted">Nenhum disparo registrado ainda.</p>{% endif %}
+            </div>
+            <div>
+              <h3>Horários</h3>
+              {% for lbl, t in r.schedule %}<p class="all-times"><span class="muted">{{ lbl }}:</span> {{ t.all }}</p>{% endfor %}
+              {% if r.url_source %}<h3>URL</h3><p class="url"><a href="{{ r.url_source }}" target="_blank" rel="noopener">{{ r.url_source }}</a></p>{% endif %}
+              <h3>Última mensagem</h3>
+              <pre>{{ r.message or '(ainda não buscada — será lida da URL no próximo horário)' }}</pre>
+              <form method="post" action="/agendamentos/{{ r.id }}/excluir" onsubmit="return confirm('Excluir o agendamento #{{ r.id }} ({{ r.group_name }})? Não dá para desfazer.')">
+                <button class="small danger">Excluir agendamento</button>
+              </form>
+            </div>
+          </div>
         </td>
       </tr>
-    {% endfor %}
     </tbody>
+    {% endfor %}
   </table>
+  <p class="empty muted" id="empty" hidden>Nenhum agendamento com esses filtros.</p>
   {% else %}
-  <p class="muted">Nenhum agendamento.</p>
+  <p class="empty muted">Nenhum agendamento ainda. <a href="/agendar">Criar o primeiro</a>.</p>
   {% endif %}
 </section>
+
+<script>
+  const KEY = 'filtros-agendamentos';
+  const q = document.getElementById('q'), acc = document.getElementById('acc'), seg = document.getElementById('seg');
+  const items = [...document.querySelectorAll('tbody.item')];
+  let health = '';
+
+  function apply() {
+    const term = q.value.trim().toLowerCase();
+    let n = 0;
+    for (const it of items) {
+      const show = (!term || it.dataset.q.includes(term)) && (!acc.value || it.dataset.acc === acc.value)
+                   && (!health || it.dataset.health === health);
+      it.hidden = !show; n += show;
+    }
+    document.getElementById('count').textContent = `${n} de ${items.length}`;
+    const empty = document.getElementById('empty'); if (empty) empty.hidden = n > 0;
+    for (const b of seg.children) b.classList.toggle('on', b.dataset.v === health);
+    sessionStorage.setItem(KEY, JSON.stringify({ q: q.value, acc: acc.value, health,
+      open: items.filter(i => !i.querySelector('.detail').hidden).map(i => i.querySelector('.main').dataset.id) }));
+  }
+
+  const saved = JSON.parse(sessionStorage.getItem(KEY) || '{}');
+  q.value = saved.q || ''; acc.value = saved.acc || ''; health = saved.health || '';
+  for (const id of saved.open || []) {
+    const row = document.querySelector(`tr.main[data-id="${id}"]`);
+    if (row) { row.nextElementSibling.hidden = false; row.classList.add('open'); }
+  }
+  q.addEventListener('input', apply); acc.addEventListener('change', apply);
+  seg.addEventListener('click', e => { if (e.target.dataset.v !== undefined) { health = e.target.dataset.v; apply(); } });
+  document.querySelectorAll('tr.main').forEach(row => row.addEventListener('click', e => {
+    if (e.target.closest('a, form')) return;
+    const d = row.nextElementSibling; d.hidden = !d.hidden; row.classList.toggle('open', !d.hidden); apply();
+  }));
+  apply();
+
+  // Atualiza a cada minuto, mantendo filtros e linhas abertas (não atualiza enquanto você digita).
+  setInterval(() => { if (document.activeElement !== q) location.reload(); }, 60000);
+</script>
 {% endblock %}

@@ -112,6 +112,18 @@ def init_db():
                 FOREIGN KEY (session_id) REFERENCES sessions(id)
             )
         ''')
+        # Histórico: uma linha por execução de agendamento (enviado, falhou, pulado...)
+        c.execute('''
+            CREATE TABLE IF NOT EXISTS send_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                message_id INTEGER NOT NULL,
+                run_at TEXT NOT NULL,
+                status TEXT NOT NULL,
+                detail TEXT
+            )
+        ''')
+        c.execute('CREATE INDEX IF NOT EXISTS idx_send_runs_msg ON send_runs (message_id, run_at)')
+        c.execute('CREATE INDEX IF NOT EXISTS idx_send_runs_at ON send_runs (run_at)')
 
 
 def list_db_sessions():
@@ -140,6 +152,26 @@ def get_scheduled(message_id):
     with db() as c:
         r = c.execute('SELECT * FROM scheduled_messages WHERE id = ?', (message_id,)).fetchone()
         return dict(r) if r else None
+
+
+# Resultados possíveis de uma execução (send_runs.status)
+RUN_SENT = 'SENT'                 # mensagem entregue ao WhatsApp
+RUN_NO_NEWS = 'NO_NEWS'           # conteúdo sem notícias: envio pulado de propósito
+RUN_SESSION_DOWN = 'SESSION_DOWN' # conta desconectada no horário
+RUN_FETCH_FAILED = 'FETCH_FAILED' # não conseguiu buscar a URL
+RUN_ERROR = 'ERROR'               # erro no envio
+
+
+def record_run(message_id, status, detail=''):
+    with db() as c:
+        c.execute('INSERT INTO send_runs (message_id, run_at, status, detail) VALUES (?, ?, ?, ?)',
+                  (message_id, now().strftime(TIME_FORMAT), status, (detail or '')[:300]))
+
+
+def cleanup_runs(days=30):
+    limit = (now() - datetime.timedelta(days=days)).strftime(TIME_FORMAT)
+    with db() as c:
+        c.execute('DELETE FROM send_runs WHERE run_at < ?', (limit,))
 
 
 def set_status(message_id, status):
@@ -300,6 +332,7 @@ def send_scheduled_job(message_id):
         result = backend('POST', '/send_message', json=payload, timeout=120)
     except BackendError as e:
         log.error(f'[JOB {message_id}] FALHA no envio pela sessão {data["session_id"]}: {e}')
+        record_run(message_id, RUN_ERROR, str(e))
         if not is_recurring:
             set_status(message_id, 'FAILED_API')
         return False
@@ -307,10 +340,12 @@ def send_scheduled_job(message_id):
     status = result.get('status')
     if status == 'ignored':
         log.info(f'[JOB {message_id}] Envio ignorado pelo backend: {result.get("message")}')
+        record_run(message_id, RUN_NO_NEWS, result.get('message'))
         if not is_recurring:
             set_status(message_id, 'SENT')
         return True
     log.info(f'[JOB {message_id}] Mensagem ENVIADA pela sessão {data["session_id"]} para {data["group_name"]}.')
+    record_run(message_id, RUN_SENT)
     if not is_recurring:
         set_status(message_id, 'SENT')
     return True
@@ -328,14 +363,17 @@ def daily_refresh_and_send(message_id):
         state = session_state(session_id)
     except BackendError as e:
         log.error(f'[CRON JOB {message_id}] ENVIO IGNORADO: {e}')
+        record_run(message_id, RUN_ERROR, str(e))
         return
     if state != 'open':
         log.warning(f'[CRON JOB {message_id}] ENVIO IGNORADO: sessão {session_id} não está conectada (estado: {state}).')
+        record_run(message_id, RUN_SESSION_DOWN, f'conta {session_id}: {state}')
         return
 
     if not url_base:
         log.error(f'[CRON JOB {message_id}] URL não configurada para agendamento recorrente.')
         set_status(message_id, 'FAILED_NO_URL')
+        record_run(message_id, RUN_ERROR, 'sem URL')
         return
 
     current_run_dt = now()
@@ -371,6 +409,7 @@ def daily_refresh_and_send(message_id):
         message = fetch_url_as_message(modified_url)
     except requests.RequestException as e:
         log.error(f'[CRON JOB {message_id}] ENVIO IGNORADO: falha ao buscar a URL: {e}')
+        record_run(message_id, RUN_FETCH_FAILED, str(e))
         return
     if not message.strip():
         message = f"(AVISO: Conteúdo URL não pôde ser extraído em {current_run_dt.strftime('%H:%M:%S')})"
@@ -486,12 +525,13 @@ def delete_scheduled(message_id):
     unregister_job(message_id)
     with db() as c:
         c.execute('DELETE FROM scheduled_messages WHERE id = ?', (message_id,))
+        c.execute('DELETE FROM send_runs WHERE message_id = ?', (message_id,))
     log.info(f'Agendamento ID {message_id} excluído.')
 
 
 def next_run(message_id):
     times = [j.next_run_time for j in (scheduler.get_job(i) for i in _job_ids(message_id)) if j and j.next_run_time]
-    return min(times).strftime('%d/%m %H:%M') if times else None
+    return min(times).replace(tzinfo=None) if times else None
 
 
 def start():
@@ -500,6 +540,7 @@ def start():
     load_scheduled_messages()
     scheduler.add_job(check_all_sessions_status, 'interval', minutes=5, id='session_health_check',
                       replace_existing=True, next_run_time=datetime.datetime.now(TZ) + datetime.timedelta(seconds=20))
+    scheduler.add_job(cleanup_runs, 'cron', hour=3, minute=17, id='cleanup_runs', replace_existing=True)
     log.info('Agendador iniciado.')
 
 

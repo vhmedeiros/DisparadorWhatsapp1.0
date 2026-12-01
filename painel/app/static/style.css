@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 :root {
   --bg: #f5f6f4; --card: #fff; --ink: #1d2320; --muted: #6b736f; --line: #e3e6e2;
   --accent: #128c5e; --accent-ink: #fff; --red: #c0392b; --orange: #c87510; --blue: #2864b4;
@@ -65,3 +66,78 @@ details pre { white-space: pre-wrap; background: #f7f8f6; border: 1px solid var(
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 @media (max-width: 760px) { .grid, .sub { grid-template-columns: 1fr; } table { font-size: 13px; } }
+
+/* --- Página de agendamentos --- */
+.wrap { max-width: 1320px; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.page-head h1 { font-size: 22px; margin: 0 0 4px; }
+.page-head p { margin: 0; font-size: 13px; }
+.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 18px; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.stat.alert { border-color: #efc6c0; background: #fdf4f3; }
+.stat-n { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.stat-l { font-size: 13px; color: var(--muted); }
+.green-t { color: #0d6b47; } .red-t { color: var(--red); }
+.card.flush { padding: 0; overflow: hidden; }
+.filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--line); background: #fbfcfb; }
+.filters input, .filters select { width: auto; margin: 0; }
+.filters input { flex: 1; min-width: 200px; max-width: 320px; }
+.filters #count { margin-left: auto; font-size: 13px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.seg button { background: #fff; color: var(--muted); border: 0; border-right: 1px solid var(--line); border-radius: 0; padding: 7px 12px; font-size: 13px; }
+.seg button:last-child { border-right: 0; }
+.seg button.on { background: var(--ink); color: #fff; }
+table.sched { table-layout: fixed; }
+table.sched th { padding: 10px 12px; background: #fbfcfb; }
+table.sched td { padding: 11px 12px; vertical-align: top; }
+table.sched tbody.item { border-bottom: 1px solid var(--line); }
+table.sched tbody.item td { border-bottom: 0; }
+tr.main { cursor: pointer; }
+tr.main:hover td, tr.main.open td { background: #f7f9f7; }
+.dest { overflow-wrap: anywhere; }
+.meta { font-size: 12.5px; margin-top: 3px; }
+.tag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 5px; background: #eef0ed; color: var(--ink); }
+.times { font-size: 13.5px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; background: #b8bdb9; vertical-align: 1px; }
+.dot.green { background: #1a9a68; } .dot.red { background: var(--red); } .dot.orange { background: var(--orange); } .dot.blue { background: var(--blue); }
+.run { font-size: 13.5px; } .run b { display: inline-block; width: 14px; }
+.run.green { color: #0d6b47; } .run.red { color: var(--red); } .run.orange { color: var(--orange); } .run.gray { color: var(--muted); }
+td.today { font-variant-numeric: tabular-nums; } td.today span { margin-right: 8px; white-space: nowrap; }
+button.icon { background: none; border: 0; color: var(--muted); padding: 2px 8px; font-size: 15px; transition: transform .15s; }
+tr.main.open button.icon { transform: rotate(180deg); }
+tr.detail td { background: #f7f9f7; padding: 4px 16px 18px; }
+.detail-grid { display: grid; grid-template-columns: minmax(280px, 1fr) 2fr; gap: 28px; }
+.detail-grid h3 { font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.hist { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+.hist li { display: flex; gap: 10px; padding: 4px 0; border-bottom: 1px dashed var(--line); align-items: baseline; flex-wrap: wrap; }
+.hist-t { width: 92px; flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--muted); }
+.hist-d { font-size: 12px; overflow-wrap: anywhere; }
+.all-times { font-size: 13px; line-height: 1.6; margin: 0 0 6px; font-variant-numeric: tabular-nums; }
+.url { font-size: 12.5px; overflow-wrap: anywhere; margin: 0; } .url a { color: var(--blue); }
+.detail-grid pre { white-space: pre-wrap; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 10px; font-size: 12.5px; max-height: 260px; overflow: auto; margin: 0 0 12px; }
+.empty { padding: 24px 16px; margin: 0; }
+@media (max-width: 900px) {
+  .bar { height: auto; padding: 10px 20px; flex-wrap: wrap; gap: 6px; }
+  nav a { margin-left: 0; margin-right: 16px; padding: 6px 0; }
+  .page-head { align-items: flex-start; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .filters input, .filters select { flex: 1 1 100%; max-width: none; }
+  .seg { flex-wrap: wrap; }
+  /* cada agendamento vira um cartão */
+  table.sched, table.sched tbody.item { display: block; }
+  table.sched colgroup, table.sched thead { display: none; }
+  table.sched tr.main { display: grid; grid-template-columns: 1fr auto; grid-template-areas:
+    "dest toggle" "status next" "times times" "last today"; padding: 12px 14px; gap: 6px 12px; }
+  table.sched tr.main td { padding: 0; display: block; }
+  tr.main td:nth-child(1) { grid-area: status; font-size: 13px; }
+  tr.main td:nth-child(2) { grid-area: dest; }
+  tr.main td:nth-child(3) { grid-area: times; }
+  tr.main td:nth-child(4) { grid-area: last; }
+  tr.main td:nth-child(5) { grid-area: today; text-align: right; }
+  tr.main td:nth-child(6) { grid-area: next; text-align: right; font-size: 13px; }
+  tr.main td:nth-child(6)::before { content: "Próximo: "; color: var(--muted); }
+  tr.main td:nth-child(7) { grid-area: toggle; }
+  .times { white-space: normal; }
+  table.sched tr.detail { display: block; } table.sched tr.detail td { display: block; }
+  .detail-grid { grid-template-columns: 1fr; gap: 0; }
+}
