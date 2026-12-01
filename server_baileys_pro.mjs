@@ -39,6 +39,17 @@ const ADMIN_SESSION_ID = process.env.ADMIN_SESSION_ID || 'WhatsAdmin';
 const ALERT_TARGET_JID = process.env.ALERT_TARGET_JID || '5561998883036@s.whatsapp.net';
 
 // --- Rotação de Logs (pino-roll: rotação diária, mantendo os últimos 7 arquivos) ---
+// Sem permissão de escrita na pasta de dados, nada funciona (credenciais, logs). Avisa claro e sai.
+try {
+    fs.accessSync(DATA_DIR, fs.constants.W_OK);
+} catch (e) {
+    console.error(`[BOOT] ERRO: sem permissão de escrita em ${DATA_DIR} (usuário uid ${process.getuid?.()}).`);
+    console.error('[BOOT] Na VM, rode na pasta do projeto: sudo chown -R 1000:1000 data   e depois: docker compose up -d');
+    process.exit(1);
+}
+
+// Se o arquivo de log falhar, o servidor continua (só com o console).
+let fileLogEnabled = true;
 const logStream = pino.transport({
     target: 'pino-roll',
     options: {
@@ -77,12 +88,21 @@ function classifyBadMac(text) {
 function writeLogLine(level, text, args, original) {
     const line = `[${new Date().toISOString()}] [${level}] ${text}`;
     if (original) original(...args);
+    if (!fileLogEnabled) return;
     try {
         logStream.write(line + '\n');
     } catch (e) {
-        originalLog(`[LOGGER] Falha ao escrever no arquivo de log: ${e.message}`);
+        disableFileLog(e);
     }
 }
+
+// Antes, uma falha no log gerava erro -> o handler de erro tentava logar -> novo erro (loop infinito).
+function disableFileLog(err) {
+    if (!fileLogEnabled) return;
+    fileLogEnabled = false;
+    originalError(`[LOGGER] Log em arquivo DESATIVADO (${err?.message || err}). Seguindo só com o console (docker logs).`);
+}
+logStream.on('error', disableFileLog);
 
 function teeToLogFile(level, original, args) {
     const text = formatLogArgs(args);
@@ -750,11 +770,12 @@ function autoStartSavedSessions() {
 
 // --- Rede de segurança: um erro não tratado não pode derrubar o servidor inteiro
 // (isso desconectaria TODAS as contas de uma vez). Registra no log e segue rodando.
+// Usam o console original: se o erro vier do próprio log, logar por ele geraria um loop.
 process.on('unhandledRejection', (reason) => {
-    console.error('[PROCESSO] Promise rejeitada sem tratamento:', reason);
+    originalError('[PROCESSO] Promise rejeitada sem tratamento:', reason);
 });
 process.on('uncaughtException', (err) => {
-    console.error('[PROCESSO] Exceção não tratada:', err);
+    originalError('[PROCESSO] Exceção não tratada:', err);
 });
 
 app.listen(port, () => {
