@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Disparador WhatsApp{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="/">Disparador WhatsApp</a>
+      <nav>
+        <a href="/" class="{{ 'on' if request.url.path == '/' }}">Contas</a>
+        <a href="/agendar" class="{{ 'on' if request.url.path == '/agendar' }}">Agendar</a>
+        <a href="/agendamentos" class="{{ 'on' if request.url.path == '/agendamentos' }}">Agendamentos</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    {% set msg = request.query_params.get('msg') %}
+    {% if msg %}<div class="flash {{ request.query_params.get('kind', 'ok') }}">{{ msg }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

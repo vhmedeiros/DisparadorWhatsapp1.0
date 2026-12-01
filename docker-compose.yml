@@ -1,0 +1,43 @@
+# Disparador WhatsApp: backend Baileys (Node) + painel web/agendador (FastAPI).
+# Nada é publicado em 0.0.0.0: o acesso externo é só pelo Caddy, via rede Docker.
+name: disparador
+
+services:
+  baileys:
+    build:
+      context: .
+      dockerfile: Dockerfile.baileys
+    image: disparador-baileys:latest
+    container_name: disparador-baileys
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo
+      DATA_DIR: /data
+    volumes:
+      - ./data/baileys:/data          # auth_info_* (credenciais), logs, wa_version.json
+    networks: [interna]
+    stop_grace_period: 20s
+
+  painel:
+    build: ./painel
+    image: disparador-painel:latest
+    container_name: disparador-painel
+    restart: unless-stopped
+    depends_on: [baileys]
+    environment:
+      TZ: America/Sao_Paulo
+      DATA_DIR: /data
+      BAILEYS_API_URL: http://baileys:3000
+      PAINEL_USER: ${PAINEL_USER:-admin}
+      PAINEL_PASSWORD: ${PAINEL_PASSWORD:?Defina PAINEL_PASSWORD no arquivo .env}
+    volumes:
+      - ./data/painel:/data           # scheduler_db.sqlite (agendamentos) e painel.log
+    ports:
+      - "127.0.0.1:${PAINEL_PORT:-3020}:8000"   # só para teste local na VM (curl); não fica exposto
+    networks: [interna, caddy]
+
+networks:
+  interna: {}
+  caddy:
+    external: true
+    name: ${CADDY_NETWORK:?Defina CADDY_NETWORK no .env (rede Docker do container lupa-caddy)}

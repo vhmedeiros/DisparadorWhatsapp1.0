@@ -27,6 +27,10 @@ if (typeof net.setDefaultAutoSelectFamily === 'function') {
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+// Pasta onde ficam credenciais (auth_info_*), logs e wa_version.json.
+// No Windows continua sendo a pasta do projeto; no Docker é um volume (DATA_DIR=/data).
+const DATA_DIR = process.env.DATA_DIR || __dirname;
+fs.mkdirSync(DATA_DIR, { recursive: true });
 // --------------------------------------------------------
 
 // --- Configurações de Alerta ---
@@ -38,7 +42,7 @@ const ALERT_TARGET_JID = process.env.ALERT_TARGET_JID || '5561998883036@s.whatsa
 const logStream = pino.transport({
     target: 'pino-roll',
     options: {
-        file: path.join(__dirname, 'logs', 'app'),
+        file: path.join(DATA_DIR, 'logs', 'app'),
         frequency: 'daily',
         mkdir: true,
         limit: { count: 7 },
@@ -111,7 +115,7 @@ console.error = (...args) => teeToLogFile('ERROR', originalError, args);
 // Logger interno do Baileys (silencioso para não poluir o log da aplicação).
 const logger = pino({ level: 'silent' });
 const app = express();
-const port = 3000;
+const port = Number(process.env.PORT) || 3000;
 
 app.use(bodyParser.json());
 
@@ -135,7 +139,7 @@ function getReconnectDelay(attempt) {
 // fica DESATUALIZADO (ex.: 2.3000.1043857760 enquanto o WA Web já estava em 2.3000.1056665813).
 // Solução: buscar a versão direto do web.whatsapp.com (fetchLatestWaWebVersion), com
 // fallback para a última versão que conectou (salva em disco) e só então o GitHub.
-const WA_VERSION_FILE = path.join(__dirname, 'wa_version.json');
+const WA_VERSION_FILE = path.join(DATA_DIR, 'wa_version.json');
 const WA_VERSION_TTL_MS = 60 * 60 * 1000; // revalida a cada 1h
 let waVersionCache = null; // { version, source, fetchedAt }
 let waVersionPending = null;
@@ -343,10 +347,10 @@ foi desconectada permanentemente (Status: ${reason}).
 // tentativa cai com 401 na hora e o QR Code nunca aparece. Movemos a pasta para um backup
 // (o prefixo "backup_" impede que o auto-start do boot a reconheça como sessão).
 function archiveAuthDir(sessionId) {
-    const authDir = path.join(__dirname, `auth_info_${sessionId}`);
+    const authDir = path.join(DATA_DIR, `auth_info_${sessionId}`);
     if (!fs.existsSync(authDir)) return;
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const backupDir = path.join(__dirname, `backup_auth_info_${sessionId}_${stamp}`);
+    const backupDir = path.join(DATA_DIR, `backup_auth_info_${sessionId}_${stamp}`);
     try {
         fs.renameSync(authDir, backupDir);
         console.log(`[${sessionId}] Credenciais inválidas movidas para ${path.basename(backupDir)}. O próximo início vai gerar um QR Code novo.`);
@@ -389,6 +393,11 @@ async function syncGroups(sessionId, conn, attempt = 1) {
     }
 }
 
+// O sessionId vira nome de pasta (auth_info_<id>): só aceitamos caracteres seguros.
+function isValidSessionId(id) {
+    return typeof id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(id);
+}
+
 // --- Reconexão agendada ---
 // Se startSession falhar (ex.: erro ao ler a pasta de credenciais), antes a Promise rejeitada
 // não era tratada: a sessão parava de tentar para sempre (ou derrubava o processo).
@@ -410,7 +419,7 @@ function scheduleReconnect(sessionId, delay) {
 
 // --- FUNÇÃO PARA INICIAR UMA SESSÃO ---
 async function startSession(sessionId) {
-    const authDir = path.join(__dirname, `auth_info_${sessionId}`);
+    const authDir = path.join(DATA_DIR, `auth_info_${sessionId}`);
 
     // --- Limpa a conexão anterior (evita vazamento de listeners ao reconectar) ---
     const existingSession = sessions[sessionId];
@@ -537,8 +546,8 @@ async function startSession(sessionId) {
 app.post('/session/start', async (req, res) => {
     const { sessionId } = req.body;
 
-    if (!sessionId) {
-        return res.status(400).json({ status: 'error', message: 'sessionId é obrigatório.' });
+    if (!isValidSessionId(sessionId)) {
+        return res.status(400).json({ status: 'error', message: 'sessionId inválido (use letras, números, _ ou -, até 40 caracteres).' });
     }
 
     let session = sessions[sessionId];
@@ -599,9 +608,64 @@ app.post('/send_message', async (req, res) => {
         }
     }
 
+    // wait=true: espera o envio terminar e devolve sucesso/erro de verdade
+    // (sem isso, uma falha depois de entrar na fila nunca chegava a quem pediu o envio).
+    if (req.body.wait) {
+        try {
+            await withTimeout(sendQueue.pushAsync({ sessionId, jid: jidToSend, message }), 90000);
+            return res.json({ status: 'sent', message: 'Mensagem enviada.', jid: jidToSend });
+        } catch (e) {
+            return res.status(502).json({ status: 'error', message: `Falha no envio: ${e.message}`, jid: jidToSend });
+        }
+    }
+
     sendQueue.push({ sessionId, jid: jidToSend, message });
     
     res.json({ status: 'queued', message: 'Mensagem adicionada à fila de envio.' });
+});
+
+function withTimeout(promise, ms) {
+    return Promise.race([
+        promise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`tempo esgotado (${ms / 1000}s)`)), ms)),
+    ]);
+}
+
+// --- ENDPOINT: LISTAR TODAS AS SESSÕES (usado pelo painel web) ---
+app.get('/sessions', (req, res) => {
+    const list = Object.entries(sessions).map(([sessionId, s]) => {
+        const h = health[sessionId];
+        return {
+            sessionId,
+            state: s.state,
+            hasQr: Boolean(s.qrCode),
+            lastStatusCode: s.lastStatusCode ?? null,
+            downSince: h?.downSince ? new Date(h.downSince).toISOString() : null,
+        };
+    });
+    res.json(list);
+});
+
+// --- ENDPOINT: LIMPAR CONEXÃO (força QR novo; agendamentos não são afetados) ---
+app.post('/session/reset', async (req, res) => {
+    const { sessionId } = req.body;
+    if (!isValidSessionId(sessionId)) {
+        return res.status(400).json({ status: 'error', message: 'sessionId inválido.' });
+    }
+    if (reconnectTimers[sessionId]) {
+        clearTimeout(reconnectTimers[sessionId]);
+        delete reconnectTimers[sessionId];
+    }
+    const s = sessions[sessionId];
+    if (s?.conn) {
+        try { s.conn.ev.removeAllListeners(); } catch (e) { /* ignora */ }
+        try { s.conn.end(undefined); } catch (e) { /* ignora */ }
+    }
+    delete sessions[sessionId];
+    delete health[sessionId];
+    archiveAuthDir(sessionId);
+    console.log(`[${sessionId}] Conexão limpa pelo painel. Próximo início vai gerar QR novo.`);
+    res.json({ status: 'ok', message: `Conexão de ${sessionId} limpa.` });
 });
 
 // --- ENDPOINT 3: BUSCAR CACHE DE JIDS DE GRUPO ---
@@ -650,15 +714,15 @@ app.post('/session/state', (req, res) => {
 function discoverSavedSessions() {
     try {
         const dirs = fs
-            .readdirSync(__dirname, { withFileTypes: true })
+            .readdirSync(DATA_DIR, { withFileTypes: true })
             .filter((entry) => entry.isDirectory())
             .map((entry) => entry.name);
         const candidates = dirs.filter((name) => name.startsWith('auth_info_'));
-        console.log(`[BOOT] Diretório do projeto: ${__dirname}`);
+        console.log(`[BOOT] Diretório de dados: ${DATA_DIR}`);
         console.log(`[BOOT] Pastas auth_info_* encontradas: ${candidates.join(', ') || 'nenhuma'}`);
         return candidates
             .map((name) => name.slice('auth_info_'.length))
-            .filter((sessionId) => sessionId && fs.existsSync(path.join(__dirname, `auth_info_${sessionId}`, 'creds.json')));
+            .filter((sessionId) => sessionId && fs.existsSync(path.join(DATA_DIR, `auth_info_${sessionId}`, 'creds.json')));
     } catch (e) {
         console.error(`[BOOT] Falha ao procurar sessões salvas: ${e.message}`);
         return [];
