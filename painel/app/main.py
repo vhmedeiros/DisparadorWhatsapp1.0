@@ -1,4 +1,4 @@
-"""Painel web do disparador (substitui a janela Tkinter do app_sender_pro.py)."""
+"""Painel web do disparador (substitui o antigo app desktop em Tkinter)."""
 
 import datetime
 import io
@@ -359,6 +359,17 @@ def list_page(request: Request):
     return templates.TemplateResponse(request, 'agendamentos.html', {
         'rows': rows, 'totals': totals, 'accounts': accounts, 'now': now.strftime('%H:%M'),
     })
+
+
+@app.post('/agendamentos/{message_id}/enviar', dependencies=[Depends(auth)])
+def send_now(message_id: int):
+    try:
+        started = core.send_now(message_id)
+    except ValueError as e:
+        return flash_redirect('/agendamentos', str(e), 'erro')
+    if not started:
+        return flash_redirect('/agendamentos', f'O agendamento #{message_id} já está sendo enviado.', 'erro')
+    return flash_redirect('/agendamentos', f'Envio do agendamento #{message_id} iniciado. O resultado aparece no histórico dele em alguns segundos.')
 
 
 @app.post('/agendamentos/{message_id}/excluir', dependencies=[Depends(auth)])

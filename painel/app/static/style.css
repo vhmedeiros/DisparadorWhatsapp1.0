@@ -141,3 +141,5 @@ tr.detail td { background: #f7f9f7; padding: 4px 16px 18px; }
   table.sched tr.detail { display: block; } table.sched tr.detail td { display: block; }
   .detail-grid { grid-template-columns: 1fr; gap: 0; }
 }
+.detail-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.detail-actions form { margin: 0; }

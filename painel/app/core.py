@@ -1,6 +1,6 @@
 """Núcleo do disparador: banco SQLite, agendador e integração com o backend Baileys.
 
-Lógica portada do antigo app_sender_pro.py (Tkinter), sem nenhuma dependência de tela.
+Lógica herdada do antigo app desktop (Tkinter), sem nenhuma dependência de tela.
 O esquema do banco é o MESMO, então o scheduler_db.sqlite do Windows pode ser copiado direto.
 """
 
@@ -162,7 +162,12 @@ RUN_FETCH_FAILED = 'FETCH_FAILED' # não conseguiu buscar a URL
 RUN_ERROR = 'ERROR'               # erro no envio
 
 
+_run_ctx = threading.local()   # marca execuções disparadas pelo botão "Enviar agora"
+
+
 def record_run(message_id, status, detail=''):
+    if getattr(_run_ctx, 'manual', False):
+        detail = f'manual · {detail}' if detail else 'manual'
     with db() as c:
         c.execute('INSERT INTO send_runs (message_id, run_at, status, detail) VALUES (?, ?, ?, ?)',
                   (message_id, now().strftime(TIME_FORMAT), status, (detail or '')[:300]))
@@ -422,6 +427,48 @@ def daily_refresh_and_send(message_id):
     if send_scheduled_job(message_id):
         with db() as c:
             c.execute('UPDATE scheduled_messages SET last_sent_time = ? WHERE id = ?', (current_run_time_str, message_id))
+
+
+_manual_in_flight = set()
+_manual_lock = threading.Lock()
+
+
+def _manual_send(message_id):
+    _run_ctx.manual = True
+    try:
+        row = get_scheduled(message_id)
+        if not row:
+            return
+        log.info(f'[MANUAL] Envio imediato do agendamento {message_id} ({row["group_name"]}) solicitado pelo painel.')
+        if row['is_recurring']:
+            daily_refresh_and_send(message_id)
+        else:
+            send_scheduled_job(message_id)
+    finally:
+        _run_ctx.manual = False
+        with _manual_lock:
+            _manual_in_flight.discard(message_id)
+
+
+def send_now(message_id):
+    """Dispara um agendamento agora, em segundo plano. Retorna False se já houver um envio manual em andamento.
+
+    Recorrente: mesmo fluxo do horário agendado (busca a URL com o intervalo desde o último envio).
+    Único: envia e cancela o horário agendado, para não enviar duas vezes.
+    """
+    row = get_scheduled(message_id)
+    if not row:
+        raise ValueError(f'Agendamento {message_id} não encontrado.')
+    with _manual_lock:
+        if message_id in _manual_in_flight:
+            return False
+        _manual_in_flight.add(message_id)
+    job_id = f'manual_{message_id}'
+    if not row['is_recurring'] and scheduler.get_job(f'job_{message_id}'):
+        scheduler.remove_job(f'job_{message_id}')
+    scheduler.add_job(_manual_send, 'date', run_date=datetime.datetime.now(TZ), args=[message_id], id=job_id,
+                      misfire_grace_time=60, replace_existing=True)
+    return True
 
 
 def _job_ids(message_id):
